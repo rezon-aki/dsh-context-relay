@@ -2,6 +2,20 @@
 
 面向使用者的版本变更记录（每个版本更新了什么）。内部设计草稿、验收、审计与研究记录不随发布提供（公开架构/迁移文档见 docs/design）。
 
+## 0.15.2（维护性补丁：Windows 落盘；2026-11-30）
+
+修 Windows 上压缩/检查点/任何落盘直接失败的问题；无行为变更，无数据迁移。
+
+- **Windows 目录 fsync 不再阻断写入**：原子替换（temp+fsync+rename）后会 fsync 父目录把目录项落盘；Windows 不允许刷新目录句柄（FlushFileBuffers → EPERM），整次写入因此失败——压缩就断在写「阶段简报」之后。现在目录 fsync 遇到平台不支持的错误码（EPERM/EACCES/EISDIR/EINVAL/EBADF/ENOTSUP）跳过，文件自身的 fsync 与 rename 顺序不变；其他错误仍向上抛，失败照旧可见。
+- 加锁/解锁路径里两处内联目录 fsync 合并到同一实现，一处修复覆盖全部落盘入口。
+- 影响面：Linux/macOS/WSL 行为不变；Windows 上写入不再因目录句柄报错失败，目录项耐久性退化为由 NTFS 日志保证。
+- 修复 [issue #1](https://github.com/rezon-aki/dsh-context-relay/issues/1)。
+
+### 验证
+
+- `npm test`：1091/1091（新增 1 条：目录 fsync 被拒仍落盘成功、文件 fsync 失败仍拒绝）；`npm run check` 通过。
+- 负向对照：新增用例在未打补丁的实现上失败，打补丁后通过。
+
 ## 0.15.1（维护性补丁；2026-11-23）
 
 只修自动发布流程，插件行为与 0.15.0 相同，无数据迁移。
