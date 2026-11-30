@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -210,4 +211,38 @@ test('hostStore: 原子写任意宿主路径（自动建目录、无 tmp 残留�
   assert.equal(JSON.parse(readFileSync(file, 'utf8')).sessions.a !== undefined, true);
   assert.throws(() => host.writeAtomic('', 'x'), /host file path required/);
   assert.equal(storagePath(cwd, record(cwd, 'x.md')), record(cwd, 'x.md'));
+});
+
+// ── Windows：目录句柄不可 fsync（FlushFileBuffers → EPERM）；不得让落盘整体失败 ──
+test('目录 fsync 被拒（Windows EPERM）时落盘照常成功；文件 fsync 失败仍然失败', async () => {
+  const cwd = fresh();
+  const store = workspaceStore(cwd);
+  const dirFds = new Set();
+  const { openSync: realOpen, closeSync: realClose, fsyncSync: realFsync, statSync } = fs;
+  let fileError;
+  fs.openSync = (target, ...rest) => {
+    const fd = realOpen(target, ...rest);
+    try { if (statSync(target).isDirectory()) dirFds.add(fd); } catch {}
+    return fd;
+  };
+  fs.closeSync = (fd) => { dirFds.delete(fd); return realClose(fd); };
+  fs.fsyncSync = (fd) => {
+    if (dirFds.has(fd)) throw Object.assign(new Error('EPERM: operation not permitted, fsync'), { code: 'EPERM' });
+    if (fileError) throw fileError;
+    return realFsync(fd);
+  };
+  syncBuiltinESMExports();
+  try {
+    assert.equal(await store.writeAtomic('brief.md', 'windows-ok'), store.path('brief.md'));
+    assert.equal(readFileSync(record(cwd, 'brief.md'), 'utf8'), 'windows-ok');
+    assert.equal(await store.withFileLock('locked.md', () => 'lock-ok'), 'lock-ok');
+    fileError = Object.assign(new Error('EIO: i/o error, fsync'), { code: 'EIO' });
+    await assert.rejects(store.writeAtomic('brief.md', 'lost'), /EIO/);
+    assert.equal(readFileSync(record(cwd, 'brief.md'), 'utf8'), 'windows-ok', '写失败时旧内容不变');
+  } finally {
+    fs.openSync = realOpen;
+    fs.closeSync = realClose;
+    fs.fsyncSync = realFsync;
+    syncBuiltinESMExports();
+  }
 });
