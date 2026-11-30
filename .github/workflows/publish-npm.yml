@@ -25,7 +25,8 @@ on:
         type: string
 
 # 同一版本可能被 release 与 tag push 各触发一次（手动触发也可能撞上），同一 group 串行；
-# cancel-in-progress=false 保证不打断进行中的 publish，后到的会在 registry 检查处 warning + skip。
+# cancel-in-progress=false 保证不打断进行中的 publish；后到的在 registry 检查处 warning + skip。
+# 检查与 publish 之间仍有竞态窗口：真的撞上 E409 时，publish 之后会复查 registry，确认版本已存在也按 skip 处理，不判红。
 # release.tag_name / inputs.tag / ref_name 对同一版本解析为同一 tag，故三个触发共用 group。
 concurrency:
   group: "publish-npm-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}"
@@ -149,6 +150,25 @@ jobs:
           } 2>&1 | tee "$RUNNER_TEMP/npm-publish.log"
           code=$?
           if [ "$code" -ne 0 ]; then
+            # 双触发竞态：Release 与 tag push 各触发一次，两边都可能在检查「是否已发布」时还没看到对方，
+            # 后到的 publish 撞 E409。此时版本确实在 registry 上——不是本次失败，按「已被并发运行发过」跳过。
+            published=false
+            for _ in 1 2 3; do
+              if npm view "dsh-context-relay@$VERSION" version >/dev/null 2>&1; then published=true; break; fi
+              sleep 5
+            done
+            if [ "$published" = true ]; then
+              echo "::warning title=already-published::dsh-context-relay@$VERSION is on npm (publish exited $code); a concurrent run published it first — skipped, not failed"
+              {
+                echo "## ⚠️ Already published — publish skipped (concurrent run)"
+                echo ""
+                echo "\`dsh-context-relay@$VERSION\` is on npm although this run's \`npm publish\` exited $code."
+                echo "A concurrent run for the same tag published it first; this run published nothing."
+                echo ""
+                echo "If the published content is not what this tag means, bump \`package.json\` version and re-tag."
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
             echo "npm publish failed (exit $code); surfacing log tail as annotations"
             { grep -aE '^npm (error|ERR!)' "$RUNNER_TEMP/npm-publish.log" | head -n 25; grep -av 'npm notice' "$RUNNER_TEMP/npm-publish.log" | tail -n 25; } | tr -d '\r' | while IFS= read -r line; do
               [ -n "$line" ] && echo "::error title=npm-publish::$line"
