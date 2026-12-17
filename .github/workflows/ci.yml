@@ -1,7 +1,7 @@
 name: CI
 
 # seam / 集成测试在「找不到官方 DSH 包」时会 skip（M-15/D-05：本地全绿 ≠ CI 覆盖）。
-# 这里固定安装 @deepseek-ai/dsh@0.2.2-rc.2，并断言 skipped=0：
+# 这里固定安装 @deepseek-ai/dsh@0.3.0-rc.2，并断言 skipped=0：
 #   装上了 → 相关用例真跑；包缺失或安装布局变了 → 用例 skip，job 直接红。
 # 本地 npm test 默认仍允许 skip（没装 dsh 的开发机不受影响）。
 # DSH_SEAM_REQUIRED=1 为语义开关（测试侧后续接入时生效），当前由下面的 TAP/spec 汇总断言兜底。
@@ -33,10 +33,10 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Setup Node 22
+      - name: Setup Node 24.22.3
         uses: actions/setup-node@v4 # 官方 tag（SHA 待联网核对后再 pin）
         with:
-          node-version: 22
+          node-version: 24.22.3
 
       - name: Install plugin dependencies
         # 本包零运行时依赖且当前无 package-lock.json：无 lock 时 npm ci 会直接报错，退回 npm install；
@@ -48,9 +48,9 @@ jobs:
             npm install --no-audit --no-fund
           fi
 
-      - name: Install fixed DSH kernel (0.2.2-rc.2)
+      - name: Install fixed DSH kernel (0.3.0-rc.2)
         run: |
-          npm install --global @deepseek-ai/dsh@0.2.2-rc.2
+          npm install --global @deepseek-ai/dsh@0.3.0-rc.2
           npm ls --global --depth=0 @deepseek-ai/dsh
 
       - name: Test (DSH_SEAM_REQUIRED=1 — skipped tests fail the job)

@@ -156,9 +156,9 @@ test('listChildren/drainChildren：列直接子级；逐 id 释放明确 unsuppo
   assert.equal(drained.code, 'unsupported');
 });
 
-test('preset base：只保留 rc.2 行数据', () => {
+test('preset base：只保留 0.3.0-rc.2 行数据', () => {
   const ids = PTC_BASE_PLUGINS.map((entry) => entry.id);
-  assert.ok(ids.includes('tool-executor-ptc'));
-  assert.ok(ids.includes('tool-office'));
+  assert.ok(ids.includes('tool-registry-ptc'));
+  assert.ok(ids.includes('tool-document'));
   assert.ok(!ids.includes('tool-subagent-list-agents'));
 });

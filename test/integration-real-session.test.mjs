@@ -24,22 +24,26 @@ const NOTICE_SUMMARY = '[context-relay] band=organize · phase=build · relay �
 async function loadOfficialSession() {
   try {
     const bin = execFileSync('which', ['dsh'], { encoding: 'utf8' }).trim();
-    const installRoot = dirname(dirname(realpathSync(bin)));
-    const entry = join(installRoot, 'node_modules', '@deepseek-ai', 'dsh-session', 'lib', 'index.js');
-    if (!existsSync(entry)) return undefined;
-    return await import(pathToFileURL(entry).href);
+    const base = join(dirname(dirname(realpathSync(bin))), 'node_modules', '@deepseek-ai');
+    const entries = ['dsh-session', 'dsh-session-store', 'dsh-session-data'].map((name) => join(base, name, 'lib', 'index.js'));
+    if (entries.some((entry) => !existsSync(entry))) return undefined;
+    const [sessionMod, storeMod, dataMod] = await Promise.all(entries.map((entry) => import(pathToFileURL(entry).href)));
+    return { buildSessionHeader: sessionMod.buildSessionHeader, checkSessionLog: sessionMod.checkSessionLog, Session: storeMod.Session, ArraySessionData: dataMod.ArraySessionData };
   } catch {
     return undefined;
   }
 }
 
-const Session = (await loadOfficialSession())?.Session;
-const SKIP = Session === undefined ? 'official @deepseek-ai/dsh-session not found (no local dsh install)' : false;
+const official = await loadOfficialSession();
+const SKIP = official === undefined ? 'official @deepseek-ai/dsh-session-store / dsh-session-data not found (no local dsh install)' : false;
 
-/** 真实空会话：header 走官方 version 4 校验，不注入 seed（等价 store.create 的初始态）。 */
+/** 真实空会话：header 走官方构建+日志校验，不注入 seed（等价 store.create 的初始态）。 */
 function newSession() {
   const id = 'integration-' + randomUUID();
-  return Session.create(id, undefined, { version: 4, id, createdAt: Date.now(), isSeeded: false });
+  const header = official.buildSessionHeader(id, {});
+  const log = official.checkSessionLog(id, header, [], undefined, 'create');
+  const service = { getState() { return undefined; }, getStates() { return { asOfSeq: -1, states: {}, meta: {} }; } };
+  return official.Session.fromData(new official.ArraySessionData(log, service), { mode: 'create' });
 }
 
 function appendUser(session, { text = 'user turn', source = { kind: 'user' } } = {}) {

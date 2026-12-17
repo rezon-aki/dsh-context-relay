@@ -1,6 +1,6 @@
 # 架构说明（Architecture · v0.11.0）
 
-> 范围：本插件在 DSH 0.2.2-rc.2 上的实现架构、官方 seam 契约与关键机制。目标与边界见 [DESIGN.md](DESIGN.md)；破坏性变更与升级步骤见 [MIGRATION.md](MIGRATION.md)；逐版本行为变更见 [CHANGELOG.md](../../CHANGELOG.md)。
+> 范围：本插件在 DSH 0.3.0-rc.2 上的实现架构、官方 seam 契约与关键机制。目标与边界见 [DESIGN.md](DESIGN.md)；破坏性变更与升级步骤见 [MIGRATION.md](MIGRATION.md)；逐版本行为变更见 [CHANGELOG.md](../../CHANGELOG.md)。
 >
 > 本文是仓库内的**可发布架构摘要**：只写「分层 / 落点 / 契约 / 降级」，不复制行为细节与内部审计记录。代码是实现事实；架构与代码冲突按实现偏差处理，不允许用代码反改设计。
 
@@ -98,11 +98,11 @@
 - 预检/校验失败**零副作用**；执行阶段失败可部分成功，但必须记录「操作 id、阶段、失败码、已发生效果、恢复点」，并给恢复动作。
 - v0.11 新增 fail-open 点：context-check 事件扫描/推荐计算抛错只跳过并 logWarn（pending 最多重试 5 步）；reopen/job 失败零副作用拒绝或逐条记账；adopt/retire 逐项 fail-open（roster/归档/上下文清理各自记录）；dispatch spawn 后 roster 登记失败只 warn（新 worker 会落为 legacy，需 adopt）；P1-A 快照/chain 写失败各自 fail-open（unknown 归因只 logWarn，不写快照）。
 - 底层服务缺失/形状不符 → 降级 N/A + warn，模型可见（`relay_status` / notice）；不静默继续。
-- 兼容策略：只支持 DSH 0.2.2-rc.2；更早内核不支持。v0.10.0 已删除全部 v0.9.0 迁移期兼容面（classic 别名、cth/autoChoose/autoDecision/handoffPreset、legacy thresholds、routerMode、next_operation），lib/ 由 compat-grep 防回潮。
+- 兼容策略：只支持 DSH 0.3.0-rc.2；更早内核不支持。v0.10.0 已删除全部 v0.9.0 迁移期兼容面（classic 别名、cth/autoChoose/autoDecision/handoffPreset、legacy thresholds、routerMode、next_operation），lib/ 由 compat-grep 防回潮。
 - **PTC 程序通道是执行软约束（已裁决不做通道守卫）**：工具面裁剪只隐藏模型工具调用；`run_code` 内 `node:fs` / 子进程仍可直接读写，靠协议纪律、自查与回执约束，不承诺硬隔离。
 
 ## 11. 测试与发布
 
 - `node --test test/*.test.mjs`（v0.11.0 收尾基线 934/934；新增 context-check / capacity-threshold / reopen / squad / compaction-fallback 测试）；`npm run check`（全部入口 `node --check`，含 `lib/agent/compaction-fallback.js`）。
 - 契约测试：9 个 seam 形状测试 + `compat-grep` + client 常量契约 + panel schema 契约 + 15 工具 desc/params 与 4 角色装配预算快照（v0.11 有意更新；工具数仍 15）。
-- CI：`.github/workflows/ci.yml` 固定 `@deepseek-ai/dsh@0.2.2-rc.2`，缺包 skip 由 CI 对 reporter「skipped」汇总断言兜底（`DSH_SEAM_REQUIRED=1` 为语义开关，测试侧未消费），跑 test + check + `npm pack --dry-run` 断言；发布 workflow 三触发路径都校验 tag == version。
+- CI：`.github/workflows/ci.yml` 固定 `@deepseek-ai/dsh@0.3.0-rc.2`，缺包 skip 由 CI 对 reporter「skipped」汇总断言兜底（`DSH_SEAM_REQUIRED=1` 为语义开关，测试侧未消费），跑 test + check + `npm pack --dry-run` 断言；发布 workflow 三触发路径都校验 tag == version。

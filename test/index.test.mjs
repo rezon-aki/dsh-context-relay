@@ -85,7 +85,7 @@ const rowKey = (row, withDisabled) => row.id + '|' + row.name + '|' + (withDisab
 /** 测试隔离用的临时路径（每次 unique，避免测到开发机真实 ~/.dsh 配置/面板状态）。 */
 const tmpPath = (prefix, name = 'store.json') => join(mkdtempSync(join(tmpdir(), prefix)), name);
 
-function fakeHost({ connection, noGet = false, agentPresets, config, sessionProjections, sessions, llm, agentDefaultModel, agents } = {}) {
+function fakeHost({ connection, noGet = false, agentPresets, config, sessionProjections, sessions, llm, agentDefaultModel, agents, subagentModelSelection } = {}) {
   // 测试隔离：settingsPath/panelPath 默认指向临时文件，避免读写开发机真实 ~/.dsh/... 配置
   // （真实 settings.json 的默认值会经 panel-store 合并进 panel 默认值）。
   const isolatedConfig = { ...(config ?? {}) };
@@ -123,7 +123,7 @@ function fakeHost({ connection, noGet = false, agentPresets, config, sessionProj
           },
         };
         // headless / 极简 fake ctx 可能没有 get：验证放行路径时不注入。
-        if (!noGet) injected.get = (name) => (name === 'connection' ? connection : name === 'sessions' ? sessions : name === 'sessionProjections' ? sessionProjections : name === 'llm' ? llm : name === 'agentDefaultModel' ? agentDefaultModel : name === 'agents' ? agents : undefined);
+        if (!noGet) injected.get = (name) => (name === 'connection' ? connection : name === 'sessions' ? sessions : name === 'sessionProjections' ? sessionProjections : name === 'llm' ? llm : name === 'agentDefaultModel' ? agentDefaultModel : name === 'agents' ? agents : name === 'subagentModelSelection' ? subagentModelSelection : undefined);
         callback(injected);
       }
       if (wanted.includes('sessionProjections') && sessionProjections !== undefined) {
@@ -140,7 +140,7 @@ function fakeHost({ connection, noGet = false, agentPresets, config, sessionProj
     },
   };
   apply(ctx, isolatedConfig);
-  return { ctx, cleanups, registrations, stats, warnings, config: isolatedConfig, getRoute: (path = '/context-relay/settings') => routes.get(path) };
+  return { ctx, cleanups, registrations, stats, warnings, config: isolatedConfig, routes, getRoute: (path = '/context-relay/settings') => routes.get(path) };
 }
 
 function call(route, { method = 'GET', headers = {} } = {}) {
@@ -216,31 +216,15 @@ function httpRequest({ port, path, method = 'PUT', body = '' }) {
   });
 }
 
-test('host: connection.requestRejection 401/403 时路由直接拒绝', () => {
-  for (const status of [401, 403]) {
-    let seenRequest;
-    const { getRoute } = fakeHost({
-      connection: { requestRejection: (request) => { seenRequest = request; return status; } },
-    });
-    const { out } = call(getRoute(), { headers: { cookie: 'unsigned=1' } });
-    assert.equal(out.statusCode, status);
-    assert.match(out.headers['content-type'], /text\/plain/);
-    assert.equal(out.headers['cache-control'], 'no-store');
-    assert.equal(out.body, status === 401 ? 'unauthorized' : 'forbidden');
-    // 契约：ConnectionTrustRequest = { headers }，直接转交原始请求头。
-    assert.deepEqual(Object.keys(seenRequest), ['headers']);
-    assert.equal(seenRequest.headers.cookie, 'unsigned=1');
-  }
+test('host: 所有 HTTP 路由显式声明 auth: required（认证由宿主 webServer 统一执行）', () => {
+  const host = fakeHost();
+  assert.ok(host.routes.size > 0, '有注册路由');
+  for (const [path, route] of host.routes) assert.equal(route.auth, 'required', path + ' 必须声明 auth: required');
 });
 
-test('host: 认证层异常 fail-closed 503 JSON（不退化宿主 400 空 body，P3 统一错误语义）', async () => {
-  const host = fakeHost({ connection: { requestRejection: () => { throw new Error('connection boom'); } } });
-  const got = await callAsync(host.getRoute('/context-relay/panel'), { url: '/context-relay/panel?sessionId=sess-auth-throw' });
-  assert.equal(got.out.statusCode, 503);
-  assert.equal(got.out.headers['content-type'], 'application/json; charset=utf-8');
-  assert.equal(got.json.ok, false);
-  assert.equal(got.json.code, 'auth-unavailable');
-  assert.equal(host.warnings.some((line) => /requestRejection threw/.test(line)), true);
+test('host: 不再读取 connection.requestRejection（旧认证 API 已移除）', () => {
+  const host = fakeHost({ connection: { requestRejection: () => { throw new Error('should not be called'); } } });
+  assert.equal(call(host.getRoute()).out.statusCode, 200);
 });
 
 test('host: handler 异常统一 500 JSON（不退化宿主 400 空 body）', async () => {
@@ -252,15 +236,6 @@ test('host: handler 异常统一 500 JSON（不退化宿主 400 空 body）', as
   assert.equal(got.json.ok, false);
   assert.equal(got.json.code, 'handler-failed');
   assert.match(got.json.message, /poisoned settings/);
-});
-
-test('host: 无 connection 服务时放行（headless/测试）', () => {
-  // connection 服务缺省
-  assert.equal(call(fakeHost().getRoute()).out.statusCode, 200);
-  // 连 ctx.get 都没有（极简 fake / headless）
-  assert.equal(call(fakeHost({ noGet: true }).getRoute()).out.statusCode, 200);
-  // 已认证（requestRejection 返回 undefined）→ 放行
-  assert.equal(call(fakeHost({ connection: { requestRejection: () => undefined } }).getRoute()).out.statusCode, 200);
 });
 
 test('preset：官方 ptc 行数据 + relay agent 行插入 compaction 隔离组', () => {
@@ -284,8 +259,8 @@ test('preset：官方 ptc 行数据 + relay agent 行插入 compaction 隔离组
   // 缺省不传 agent 选项：不写入行 config（不污染 preset 定义）。
   assert.equal(Object.prototype.hasOwnProperty.call(agentRow.config, 'injectBrief'), false);
   assert.equal(Object.prototype.hasOwnProperty.call(agentRow.config, 'handoffApproval'), false);
-  // PTC 执行面是 relay preset 的前提（0.2.2 起官方行是 tool-executor-ptc）。
-  assert.ok(flat.some((row) => row.id === 'tool-executor-ptc' && row.name === '@deepseek-ai/dsh-tool-executor-ptc'));
+  // PTC 执行面是 relay preset 的前提（0.3.0 起官方行是 tool-registry-ptc）。
+  assert.ok(flat.some((row) => row.id === 'tool-registry-ptc' && row.name === '@deepseek-ai/dsh-tool-registry-ptc'));
   // 数据资产只含官方行；relay 专属行由 relayPresetDefinition 叠加。
   assert.equal(PTC_BASE_PLUGINS.some((row) => row.id === 'relay-agent'), false);
   // 组合不得污染冻结的数据资产。
@@ -393,7 +368,7 @@ test('preset：行集合与官方 ptc.patch.yml 一致（找不到官方文件�
 
 test('package.json：engines 下限与 client.inject 条目真实存在（找不到 DSH 时 skip）', (t) => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  assert.equal(pkg.dsh.engines.dsh, '>=0.2.2-rc.2');
+  assert.equal(pkg.dsh.engines.dsh, '>=0.3.0-rc.2');
   assert.ok(!pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-runtime'));
   assert.ok(!pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-slots'));
   const root = officialDshRoot();
@@ -653,16 +628,15 @@ test('host: GET /context-relay/architect-models 按官方子代理白名单过�
   };
   const session = { id: 'sess-arch', header: { id: 'sess-arch', cwd: '/tmp' }, requestHeader: () => ({ config: { provider: 'provider-0', model: 'model-3' } }) };
   const policy = [{ provider: 'provider-0', model: 'model-0' }, { provider: 'provider-1', model: 'model-1' }];
-  const projections = (policyValue, selection) => ({
+  const projections = (selection) => ({
     register: () => () => {},
     snapshot: () => ({ values: {} }),
     stateOf(_session, key) {
-      if (key === 'subagentModelSelectionPolicy') return policyValue;
       if (key === 'modelSelection') return selection;
       return undefined;
     },
   });
-  const host = fakeHost({ llm, sessions: { get: (id) => (id === 'sess-arch' ? session : undefined) }, sessionProjections: projections(policy) });
+  const host = fakeHost({ llm, sessions: { get: (id) => (id === 'sess-arch' ? session : undefined) }, sessionProjections: projections(undefined), subagentModelSelection: { allowedRoutes: () => policy } });
   const route = host.getRoute('/context-relay/architect-models');
   assert.ok(route, 'architect-models 路由已注册');
   const res = await callAsync(route, { url: '/context-relay/architect-models?sessionId=sess-arch' });
@@ -677,11 +651,12 @@ test('host: GET /context-relay/architect-models 按官方子代理白名单过�
   assert.deepEqual(res.json.providers[0].models[0].efforts, [], 'resolveModelInfo 抛错 → 该模型降级为无推理档，不影响其他行');
   assert.deepEqual(res.json.providers[1].models[0].efforts, [{ id: 'max', name: 'Max', default: true }]);
 
-  // 没有会话白名单记录：按官方语义只允许父会话当前路由，并标记 parentOnly。
+  // 子代理模型设置未开启：按官方语义只允许父会话当前路由，并标记 parentOnly。
   const parentHost = fakeHost({
     llm,
     sessions: { get: (id) => (id === 'sess-arch' ? session : undefined) },
-    sessionProjections: projections(null, { pending: null, lastUsed: { provider: 'provider-0', model: 'model-3' } }),
+    sessionProjections: projections({ pending: null, lastUsed: { provider: 'provider-0', model: 'model-3' } }),
+    subagentModelSelection: { allowedRoutes: () => undefined },
   });
   const parent = await callAsync(parentHost.getRoute('/context-relay/architect-models'), { url: '/context-relay/architect-models?sessionId=sess-arch' });
   assert.equal(parent.json.parentOnly, true);
@@ -695,11 +670,23 @@ test('host: GET /context-relay/architect-models 按官方子代理白名单过�
   // 方法限制
   assert.equal((await callAsync(route, { method: 'POST', url: '/context-relay/architect-models?sessionId=sess-arch' })).out.statusCode, 405);
   // llm 服务缺失：明确降级，不 500
-  const bare = fakeHost({ sessions: { get: (id) => (id === 'sess-arch' ? session : undefined) }, sessionProjections: projections(policy) });
+  const bare = fakeHost({ sessions: { get: (id) => (id === 'sess-arch' ? session : undefined) }, sessionProjections: projections(undefined), subagentModelSelection: { allowedRoutes: () => policy } });
   const empty = await callAsync(bare.getRoute('/context-relay/architect-models'), { url: '/context-relay/architect-models?sessionId=sess-arch' });
   assert.equal(empty.out.statusCode, 200);
   assert.equal(empty.json.unavailable, true);
   assert.equal(empty.json.restricted, true);
+
+  // Host 设置非法（enabled 但无/重复路由）：明确返回原因，不退回全量目录。
+  const invalid = fakeHost({
+    llm,
+    sessions: { get: (id) => (id === 'sess-arch' ? session : undefined) },
+    sessionProjections: projections(undefined),
+    subagentModelSelection: { allowedRoutes: () => { throw new Error('INVALID_MODEL_SELECTION_SETTINGS'); } },
+  });
+  const bad = await callAsync(invalid.getRoute('/context-relay/architect-models'), { url: '/context-relay/architect-models?sessionId=sess-arch' });
+  assert.equal(bad.out.statusCode, 200);
+  assert.deepEqual(bad.json.providers, []);
+  assert.match(bad.json.reason, /INVALID_MODEL_SELECTION_SETTINGS/);
 });
 
 test('host: settings PUT 持久化失败 → 500 明确 code，内存/globalThis 不半提交（B-P2-10）', async () => {
@@ -1267,17 +1254,6 @@ test('host: agent 内部写（source:agent）不把侧栏默认值固化进新�
   assert.equal(panelStateOf('sess-child-agent').autoCompress, true);
   // 落盘记录只有显式字段（重启用同一 panelPath 时不会被默认值快照覆盖）
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(panelPath, 'utf8')).sessions['sess-child-agent']).sort(), ['authorizeNext', 'autoCompress', 'autoHandoff']);
-});
-
-test('host: panel 路由 connection.requestRejection 401/403 直接拒绝', async () => {
-  for (const status of [401, 403]) {
-    const host = fakeHost({ connection: { requestRejection: () => status } });
-    const got = await callAsync(host.getRoute('/context-relay/panel'), { url: '/context-relay/panel?sessionId=sess-auth' });
-    assert.equal(got.out.statusCode, status);
-    assert.match(got.out.headers['content-type'], /text\/plain/);
-    assert.equal(got.out.headers['cache-control'], 'no-store');
-    assert.equal(got.out.body, status === 401 ? 'unauthorized' : 'forbidden');
-  }
 });
 
 test('host v3: PUT authorizeNext 持久化回读；退役字段被忽略；显式默认操作生效', async () => {
