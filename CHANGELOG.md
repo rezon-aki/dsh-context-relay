@@ -2,6 +2,18 @@
 
 面向使用者的版本变更记录（每个版本更新了什么）。内部设计草稿、验收、审计与研究记录不随发布提供（公开架构/迁移文档见 docs/design）。
 
+## [0.15.4] — 2026-12-19
+
+修复 0.15 线 `classifyRisk` 的跨文件升级规则（[issue #5](https://github.com/rezon-aki/dsh-context-relay/issues/5)）。
+
+- 修复：去重后的非文档源文件达到 5 个及以上时升到 T2；4 个保持 T1；文档路径不计入；声明为 T1 时达到阈值也同样升级。
+- 兼容：保持 0.15 现有行为，无数据迁移、无新增依赖。
+
+### 验证
+
+- `npm test`：1090/1090（0 failed / 0 skipped）；`npm run check` 通过。
+- `npm pack`：仅 `files` 白名单，无测试/内部文件。
+
 ## [0.15.3] — 2026-12-17
 
 兼容 DSH 0.3.0（[issue #4](https://github.com/rezon-aki/dsh-context-relay/issues/4)）：适配 0.3.0 的插件与预设接口，保留 0.15 交互与数据契约，无数据迁移。
@@ -610,4 +622,5 @@ Lead 的上下文管理与队友上下文管理不再靠「记」，改为事件
 - 面板：水缸开关动效最终形态（液态填充 + 电路纹行）；canvas 水面引擎移到「授权下一次操作」按钮。
 - 更早版本见 npm 版本历史。
 
+[0.15.4]: https://github.com/rezon-aki/dsh-context-relay/releases/tag/v0.15.4
 [0.15.3]: https://github.com/rezon-aki/dsh-context-relay/releases/tag/v0.15.3
