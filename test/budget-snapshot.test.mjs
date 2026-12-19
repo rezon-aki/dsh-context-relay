@@ -181,7 +181,7 @@ function measureRole(scope, presetTools, presetSections) {
 
 /** 15 工具 = preset 常驻 8 + lead-only 5 + 队友 2；值 = [desc 字符, JSON.stringify(parameters) 字符]。 */
 const TOOL_SCHEMA_SNAPSHOT = {
-  relay_status: [346, 62],
+  relay_status: [358, 62],
   relay_recommend: [133, 311],
   relay_phase: [360, 8999],
   relay_organize: [314, 651],
@@ -199,7 +199,7 @@ const TOOL_SCHEMA_SNAPSHOT = {
 };
 
 /** 15 工具 schema 合计（0.14.0-dev W2：删除 dispatch/work_items 用户段字段、risk 的 user_visible → params 22,409；desc 5,626；schema 28,035）。 */
-const TOOL_SCHEMA_TOTALS = { desc: 5659, params: 24156, schema: 29815 };
+const TOOL_SCHEMA_TOTALS = { desc: 5671, params: 24156, schema: 29827 };
 
 test('C11 M-09/A-06/D-10：15 个模型工具 desc + params JSON 字符快照（新增/删除工具必须更新快照）', async () => {
   const { allTools } = await assembleAll();
@@ -259,7 +259,7 @@ const ROLE_SNAPSHOT = {
       ['context-relay:redline', 1248],
     ],
     sectionChars: 7021,
-    denied: ['bash', 'pwsh', 'write', 'edit'],
+    denied: ['bash', 'pwsh', 'write', 'edit', 'apply_patch'],
     roleTools: ['relay_team_status', 'relay_renew', 'relay_architect', 'relay_dispatch', 'relay_collect'],
     tools: [...LEAD_TOOL_NAMES],
     toolDescChars: 4905,

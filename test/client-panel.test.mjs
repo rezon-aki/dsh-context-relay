@@ -1988,7 +1988,7 @@ test('RelayArchitectModelMenu：白名单目录（官方名/分组）与推理�
   assert.deepEqual(env.server.panel.A.panel.architectModel, { provider: 'geekai', model: 'gpt-6.1-sol' });
 });
 
-test('RelayArchitectModelMenu：没有会话白名单记录时只允许 Lead 当前模型并显示提示', async () => {
+test('RelayArchitectModelMenu：子代理模型白名单未开启时只允许 Lead 当前模型并显示提示', async () => {
   const env = createEnv();
   env.server.panel.A = { relay: true, preset: 'relay-long', modes: { relay: 'relay', long: 'relay-long' }, panel: { ...PANEL_DEFAULT, architect: true }, architectDefault: { provider: 'deepseek-account', model: 'deepseek-flash' }, live: LIVE() };
   env.server.architectModels = {
@@ -2001,7 +2001,7 @@ test('RelayArchitectModelMenu：没有会话白名单记录时只允许 Lead 当
   await instance.flush();
   byClass(instance.tree, 'relay-menu-cell')[0].props.onClick();
   await instance.flush();
-  assert.match(textOf(instance.tree), /没有子代理白名单记录/);
+  assert.match(textOf(instance.tree), /未开启子代理模型白名单/);
   assert.equal(byExactClass(instance.tree, 'relay-menu-option').length, 2, '默认行 + Lead 当前模型');
 });
 

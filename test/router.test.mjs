@@ -365,7 +365,7 @@ test('v0.14 P1 队友保鲜协议资产：Lead/队友段预算 + 真清空 reset
 });
 
 test('Router deny 清单：只含执行/写类工具（read/glob/grep 保持可用）', () => {
-  assert.deepEqual([...ROUTER_DENY_TOOLS], ['bash', 'pwsh', 'write', 'edit']);
+  assert.deepEqual([...ROUTER_DENY_TOOLS], ['bash', 'pwsh', 'write', 'edit', 'apply_patch']);
   for (const allowed of ['read', 'glob', 'grep', 'subagent', 'spawn_teammate', 'relay_status']) {
     assert.ok(!ROUTER_DENY_TOOLS.includes(allowed), allowed + ' 不应在 deny 清单');
   }
@@ -532,7 +532,7 @@ test('root agent 经 agent/created 在自身 scope 注入 Router 段 + 逐名 re
   const calls = [];
   const sections = [];
   await listener.listener({ agent: makeAgent({}, calls, sections) });
-  assert.deepEqual(calls, ['bash', 'pwsh', 'write', 'edit'], 'root agent 应逐名 deny 执行类工具');
+  assert.deepEqual(calls, ['bash', 'pwsh', 'write', 'edit', 'apply_patch'], 'root agent 应逐名 deny 执行类工具');
   assert.deepEqual(sections, [], 'v0.14 P1：root 无独立 Router/团队段（协议全在 preset 层）');
 });
 
@@ -566,14 +566,14 @@ test('fail-open：单个工具名未注册时其余仍裁、监听器不抛（�
   const listener = agentListener(f);
   const calls = [];
   await listener.listener({ agent: makeAgent({}, calls, [], { restrictThrows: new Set(['pwsh']) }) });
-  assert.deepEqual(calls, ['bash', 'write', 'edit'], '未知工具名跳过，其余仍裁');
+  assert.deepEqual(calls, ['bash', 'write', 'edit', 'apply_patch'], '未知工具名跳过，其余仍裁');
   // inject 本身失败（tools/systemPrompt 任一）→ warn 后跳过，不抛
   const throwing = makeAgent({}, [], [], { injectThrows: true });
   await assert.doesNotReject(async () => listener.listener({ agent: throwing }), 'inject 失败不得让 agent/created 抛错');
   assert.ok(f.warns.some((line) => line.includes('router restrict skipped')), 'restrict 失败应 warn 记录');
   // v0.14 P1：root 无角色影子段，protocol seam 不再有每-agent 注入，故无 protocol skipped warn。
   // 全部名字都失败 ≠ 平台缺单个工具：必须 warn，不能静默 fail-open
-  await listener.listener({ agent: makeAgent({}, [], [], { restrictThrows: new Set(['bash', 'pwsh', 'write', 'edit']) }) });
+  await listener.listener({ agent: makeAgent({}, [], [], { restrictThrows: new Set(['bash', 'pwsh', 'write', 'edit', 'apply_patch']) }) });
   assert.ok(f.warns.some((line) => line.includes('no tools restricted')), '全部 restrict 失败应 warn');
   // agent.ctx 缺失（非常规 composition）：warn 后跳过，不抛
   await assert.doesNotReject(async () => listener.listener({ agent: { session: { header: {} } } }), 'ctx 缺失不得抛');

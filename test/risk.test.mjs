@@ -49,6 +49,26 @@ test('classifyRisk：T0 文档/≤20 行；T1 单模块；T2 公共面；未知�
   assert.equal(isDocItem({ title: '群戳', evidence: ['reports/task-poke-perception.md', 'serve.py 群戳窗口'] }), false, '混合证据含代码 → 非文档');
 });
 
+test('classifyRisk：跨 5+ 非文档文件 → T2，4 个保持 T1，docs 不计（0.15 语义）', () => {
+  const five = ['lib/a.js', 'lib/b.js', 'lib/c.js', 'lib/d.js', 'lib/e.js'];
+  const four = five.slice(0, 4);
+  const fiveRisk = classifyRisk({ paths: five, lines: 10 });
+  assert.equal(fiveRisk.tier, 'T2', '5 个非文档文件 → T2');
+  assert.match(fiveRisk.reasons.join(';'), /5\+ source files \(5\)/);
+  assert.equal(classifyRisk({ paths: four, lines: 10 }).tier, 'T1', '4 个非文档文件保持 T1');
+  assert.equal(classifyRisk({ paths: [...four, 'lib/a.js'], lines: 10 }).tier, 'T1', '重复路径去重后不足 5 → T1');
+  assert.equal(classifyRisk({ paths: [...five, 'lib/a.js'], lines: 10 }).tier, 'T2', '去重后仍有 5 个 → T2');
+  const docs = classifyRisk({ paths: ['docs/a.md', 'docs/b.md', 'docs/c.md', 'docs/d.md', 'docs/e.md'], lines: 10, reason: 'docs' });
+  assert.equal(docs.tier, 'T0', '5 份 docs 仍是 T0');
+  assert.doesNotMatch(docs.reasons.join(';'), /source files/);
+  assert.equal(classifyRisk({ paths: five, tier: 'T1', reason: '单模块' }).tier, 'T2', '声明 T1 + 5 文件被自动升级');
+  assert.match(classifyRisk({ paths: five, tier: 'T1', reason: '单模块' }).reasons.join(';'), /5\+ source files \(5\)/);
+  assert.equal(classifyRisk({ paths: ['test/a.mjs', 'test/b.mjs', 'test/c.mjs', 'test/d.mjs', 'test/e.mjs'], lines: 10 }).tier, 'T2', '5 个非文档测试文件也计数');
+  assert.equal(classifyRisk({ paths: ['docs/schema.md'], lines: 5, reason: 'docs' }).tier, 'T2', '0.15 旧公开面行为：docs/schema.md 仍 T2');
+  assert.equal(classifyRisk({ paths: ['docs/gen.js'], lines: 5, reason: 'docs' }).tier, 'T0', '0.15 语义下 docs/gen.js 按文档计，不触发文件数规则');
+  assert.equal(classifyRisk({}).tier, 'T2', '未知默认 T2 不变');
+});
+
 test('去重键：reviewKey/confirmKey/docsHash/denyKey 确定且随输入变化', () => {
   assert.equal(reviewKeyOf({ requirement: 'r', designPath: 'd', diffHash: 'h' }), reviewKeyOf({ requirement: 'r', designPath: 'd', diffHash: 'h' }));
   assert.notEqual(reviewKeyOf({ requirement: 'r1' }), reviewKeyOf({ requirement: 'r2' }));

@@ -148,7 +148,7 @@ relay 补的是「多层智能体架构下的上下文生命周期」：让 Lead
 
 ### 4.13 官方 seam 契约（v0.10.0）
 
-只依赖 DSH 0.2.2-rc.2 的官方 seam：已接线的 seam 做形状断言/能力探测（生产接线现状 4/9，其余见 v0.11）；服务缺失/形状不符 → 降级 N/A + warn（tools/systemPrompt 写入 `relay_status.plane.degradations` 并经首步 notice 可见，每压缩周期一次），不静默 fail-open、不拒绝会话。
+只依赖 DSH 0.3.0-rc.2 的官方 seam：已接线的 seam 做形状断言/能力探测（生产接线现状 4/9，其余见 v0.11）；服务缺失/形状不符 → 降级 N/A + warn（tools/systemPrompt 写入 `relay_status.plane.degradations` 并经首步 notice 可见，每压缩周期一次），不静默 fail-open、不拒绝会话。
 
 | seam | 用途（relay 侧） | 形状不符时 |
 |---|---|---|

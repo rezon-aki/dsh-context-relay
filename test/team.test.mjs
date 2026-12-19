@@ -493,8 +493,8 @@ test('relay_architect：面板已选模型时创建 architect（legacy 路径；
       memberships: new Map([[lead, membership('lead', 'lead', lead)]]),
     });
     // v0.7.1：架构师模型受官方子代理白名单约束；夹具把 geekai/gpt-6.1-sol 列为允许路由。
-    const sessionProjections = { stateOf: (_session, key) => (key === 'subagentModelSelectionPolicy' ? [{ provider: 'geekai', model: 'gpt-6.1-sol' }] : undefined) };
-    const ctx = fakeCtx({ agentTeams: teams, sessionProjections });
+    const subagentModelSelection = { allowedRoutes: () => [{ provider: 'geekai', model: 'gpt-6.1-sol' }] };
+    const ctx = fakeCtx({ agentTeams: teams, subagentModelSelection });
     const tool = createTeamTools(makeRuntime(ctx.ctx)).leadTools.find((item) => item.name === 'relay_architect');
     const result = await tool.execute({ brief: '设计登录模块', task_id: 'login', doc_pointers: ['docs/login.md'], write_scope: ['.scratch/context-relay/architecture/'] }, { agent: lead });
     assert.equal(result.ok, true, JSON.stringify(result));
@@ -519,8 +519,8 @@ test('relay_architect：模型不在官方子代理白名单 → 拒绝且零 sp
     const lead = makeAgent({ sessionId: LEAD, cwd: dir });
     updatePanelState(LEAD, { architectModel: { provider: 'geekai', model: 'gpt-6.1-sol', reasoningEffort: 'max' } });
     const teams = makeTeamService({ members: [{ id: LEAD, name: 'lead', role: 'lead', status: 'running' }], memberships: new Map([[lead, membership('lead', 'lead', lead)]]) });
-    const sessionProjections = { stateOf: (_session, key) => (key === 'subagentModelSelectionPolicy' ? [{ provider: 'deepseek-account', model: 'deepseek-flash' }] : undefined) };
-    const ctx = fakeCtx({ agentTeams: teams, sessionProjections });
+    const subagentModelSelection = { allowedRoutes: () => [{ provider: 'deepseek-account', model: 'deepseek-flash' }] };
+    const ctx = fakeCtx({ agentTeams: teams, subagentModelSelection });
     const tool = createTeamTools(makeRuntime(ctx.ctx)).leadTools.find((item) => item.name === 'relay_architect');
     const result = await tool.execute({ brief: '设计登录模块' }, { agent: lead });
     assert.equal(result.ok, false);
@@ -566,7 +566,8 @@ test('relay_architect：pending 优先/部署默认/无服务继承/显式 stick
       updatePanelState(LEAD, { architectModel: scenario.selected ?? null });
       const teams = makeTeamService({ memberships: new Map([[lead, membership('lead', 'lead', lead)]]) });
       const services = { agentTeams: teams };
-      if (scenario.selection) services.sessionProjections = { stateOf: (_session, key) => key === 'modelSelection' ? scenario.selection : scenario.selected ? [scenario.selected] : undefined };
+      if (scenario.selection) services.sessionProjections = { stateOf: (_session, key) => key === 'modelSelection' ? scenario.selection : undefined };
+      if (scenario.selected) services.subagentModelSelection = { allowedRoutes: () => [scenario.selected] };
       if (scenario.deployment) services.agentDefaultModel = { currentSelection: () => scenario.deployment };
       const ctx = fakeCtx(services);
       const tool = createTeamTools(makeRuntime(ctx.ctx)).leadTools.find((item) => item.name === 'relay_architect');
@@ -2299,5 +2300,4 @@ test('relay_architect：mode=continue 复用当前架构师时同步 Lead 当前
     cleanup(dir);
   }
 });
-
 

@@ -39,8 +39,8 @@ jobs:
     # 删除 tag 也会触发 push 事件（github.event.deleted=true）：没有可发布内容，直接跳过避免假红。
     if: ${{ !github.event.deleted }}
     permissions:
-      contents: read
-      id-token: write
+      contents: write      # Release 资产上传（gh release upload）
+      id-token: write      # OIDC：Trusted Publishing 必需（无需 token/OTP）
     steps:
       - name: Checkout release tag
         # 官方 tag（本机无法联网核对 SHA，不要写未经核对的 commit SHA；能联网时再 pin SHA）
@@ -55,7 +55,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4 # 官方 tag（SHA 待联网核对后再 pin）
         with:
-          node-version: 22
+          node-version: 24.22.3
           # 注意：不要设置 registry-url——它会生成依赖 NODE_AUTH_TOKEN 的 .npmrc，干扰 npm CLI 的 OIDC trusted publishing 自动检测。
 
       - name: Verify tag matches package.json version (all triggers)
@@ -90,7 +90,7 @@ jobs:
 
       - name: Install fixed DSH kernel (publish runs the same full test env as CI)
         run: |
-          npm install --global @deepseek-ai/dsh@0.2.2-rc.2
+          npm install --global @deepseek-ai/dsh@0.3.0-rc.2
           npm ls --global --depth=0 @deepseek-ai/dsh
 
       - name: Test (full suite, fixed DSH; skipped tests are failures)
@@ -180,3 +180,20 @@ jobs:
             echo ""
             echo "Tag \`$TAG\` published to npm with provenance (trusted publishing / OIDC)."
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # workflow_dispatch 没有 release tag：资产步骤只在 release 事件执行。
+      - name: Pack tarball for release assets
+        if: github.event_name == 'release'
+        run: npm pack
+
+      # 稳定名供 releases/latest/download/dsh-context-relay.tgz；[0-9]* 只匹配版本名，job 重跑不会把稳定名当源。
+      - name: Copy stable tarball name
+        if: github.event_name == 'release'
+        run: cp dsh-context-relay-[0-9]*.tgz dsh-context-relay.tgz
+
+      - name: Upload release assets
+        if: github.event_name == 'release'
+        run: gh release upload "${{ github.event.release.tag_name }}" dsh-context-relay-[0-9]*.tgz dsh-context-relay.tgz --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+
